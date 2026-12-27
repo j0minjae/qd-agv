@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0a1222">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='3' width='18' height='26' rx='4' fill='%230a1222' stroke='%23c3d1ec' stroke-width='2'/%3E%3Ccircle cx='12' cy='10' r='3.2' fill='%234aa3ff'/%3E%3Ccircle cx='20' cy='22' r='3.2' fill='%23ff9838'/%3E%3C/svg%3E">
+<title>Diagonal Quad-Drive AGV · kinematics and mode transition</title>
+<meta name="description" content="A one-minute 3D research highlight: inverse kinematics and mode transition control of a diagonal quad-drive AGV.">
+<style>
+:root{
+  --blue:#4aa3ff; --orange:#ff9838; --green:#3ddc84; --amber:#ffb629; --cyan:#37d0ff;
+  --ink:#eef4ff; --soft:#c3d1ec; --mute:#8497b8; --bg:#0a1222; --panel:#0d1730; --line:rgba(140,170,220,.2);
+  --toph:104px; --hudh:clamp(236px,34vh,300px); --hudw:0px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+  font-family:"Inter","Pretendard",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#app{position:fixed;inset:0;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.label{position:absolute;left:0;top:0;white-space:nowrap;font-size:11.5px;font-weight:650;line-height:1.25;text-align:center;
+  padding:3px 8px;border-radius:7px;background:rgba(8,14,28,.82);border:1px solid var(--line);color:var(--ink);opacity:0;will-change:transform,opacity}
+.label.f{color:var(--blue);border-color:rgba(74,163,255,.5)}
+.label.r{color:var(--orange);border-color:rgba(255,152,56,.5)}
+.label.m{color:var(--soft)}
+.label.i{color:#ffe27a;border-color:rgba(255,226,122,.5)}
+.label.t{background:none;border:none;padding:0;font-size:13.5px;font-style:italic;font-weight:750;text-shadow:0 1px 3px #050a15,0 0 8px #050a15}
+.label.t.v{color:#cdbcff}
+.label.s{font-size:12.5px;font-weight:800;padding:5px 12px;border-radius:999px;color:#1a1204;background:var(--amber);border-color:var(--amber)}
+.label.s.align{color:#04180c;background:var(--green);border-color:var(--green)}
+.label sub{font-size:.72em;font-style:normal}
+
+/* ---- header ---- */
+#top{position:absolute;left:0;right:var(--hudw);top:0;min-height:var(--toph);pointer-events:none;
+  padding:calc(env(safe-area-inset-top) + 13px) 16px 22px;
+  background:linear-gradient(#0a1222 0%,rgba(10,18,34,.86) 58%,rgba(10,18,34,0))}
+#kicker{font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--cyan);font-weight:750;min-height:13px}
+#title{font-size:clamp(20px,5.6vw,26px);line-height:1.15;margin:3px 0 4px;font-weight:800;letter-spacing:-.01em}
+#caption{font-size:clamp(12.5px,3.5vw,14.5px);color:var(--soft);margin:0;line-height:1.36;max-width:36em}
+
+/* ---- intro ---- */
+#intro{position:absolute;left:0;right:0;bottom:0;padding:60px 20px calc(env(safe-area-inset-bottom) + 44px);pointer-events:none;opacity:0;
+  background:linear-gradient(rgba(10,18,34,0),rgba(8,14,28,.9) 45%)}
+#intro .k{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);font-weight:750}
+#intro h1{font-size:clamp(27px,8.2vw,40px);line-height:1.06;margin:8px 0 8px;font-weight:850;letter-spacing:-.02em}
+#intro p{margin:0;font-size:clamp(13.5px,3.8vw,16px);color:var(--soft);line-height:1.4}
+#intro .who{margin-top:12px;font-size:11.5px;color:var(--mute)}
+
+/* ---- bottom panel ---- */
+#hud{position:absolute;left:0;right:0;bottom:0;height:var(--hudh);pointer-events:none;
+  background:linear-gradient(rgba(10,18,34,0),rgba(8,14,28,.93) 16%,#080e1c 40%)}
+.card{position:absolute;left:12px;right:12px;top:30px;bottom:calc(env(safe-area-inset-bottom) + 22px);opacity:0;display:flex;flex-direction:column;gap:7px;min-height:0}
+.row{display:flex;gap:6px;align-items:stretch;min-height:0}
+
+/* driving-mode tiles (poster Fig. 4) */
+.mode{flex:1;display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);min-width:0;opacity:.5}
+.mode svg{flex:none;width:24px;height:34px}
+.mode .n{font-size:11px;font-weight:750;line-height:1.15;color:var(--soft)}
+.mode .c{font-size:10px;color:var(--mute);margin-top:2px;white-space:nowrap;font-family:"Cambria Math","Times New Roman",serif;font-style:italic}
+.mode.on{opacity:1;border-color:var(--cyan);background:#0f2447}
+.mode.on .n{color:var(--ink)} .mode.on .c{color:var(--cyan)}
+
+/* state logic (poster Fig. 5) */
+.states{align-items:center;gap:4px}
+.st{flex:1;text-align:center;padding:5px 2px;border-radius:8px;font-size:11px;font-weight:750;letter-spacing:.02em;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
+.st.on.d{background:rgba(55,208,255,.16);border-color:var(--cyan);color:var(--cyan)}
+.st.on.w{background:rgba(255,182,41,.16);border-color:var(--amber);color:var(--amber)}
+.st.on.s{background:rgba(61,220,132,.15);border-color:var(--green);color:var(--green)}
+.states em{font-style:normal;color:var(--mute);font-size:11px;flex:none}
+#stDesc{font-size:11.5px;color:var(--soft);line-height:1.3;min-height:15px;padding-left:2px}
+.chartbox{flex:1;min-height:50px;position:relative;border-radius:10px;background:var(--panel);border:1px solid var(--line);overflow:hidden}
+#chart{position:absolute;inset:0;width:100%;height:100%}
+
+/* inverse-kinematics steps */
+.step{display:flex;gap:9px;align-items:flex-start;padding:7px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line);opacity:.26}
+.step .nb{flex:none;width:20px;height:20px;border-radius:50%;background:rgba(55,208,255,.16);color:var(--cyan);font-size:11px;font-weight:800;display:grid;place-items:center;margin-top:1px}
+.step p{margin:0;font-size:clamp(12px,3.3vw,13.5px);line-height:1.34;color:var(--ink)}
+.step b.w{color:#fff} .step b.v{color:#cdbcff} .step b.f{color:var(--blue)} .step b.i{color:#ffe27a}
+.io{margin-top:auto;text-align:center;padding:7px 8px;border-radius:10px;background:#0f2a57;border:1px solid rgba(74,163,255,.5);font-size:12.5px;font-weight:700}
+.io i{font-family:"Cambria Math","Times New Roman",serif;font-size:1.06em}
+
+/* result */
+.checks{display:flex;gap:6px}
+.check{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--soft)}
+.check span{width:22px;height:22px;border-radius:50%;background:rgba(61,220,132,.16);border:1.5px solid var(--green);color:var(--green);display:grid;place-items:center;font-size:13px;font-weight:900;line-height:1}
+.take{padding:8px 11px;border-radius:10px;background:#0f2a57;border:1px solid rgba(74,163,255,.5);font-size:clamp(12.5px,3.5vw,14px);line-height:1.38;font-weight:600}
+.take b{color:var(--cyan)}
+.take + .take{background:var(--panel);border-color:var(--line)}
+.foot{margin-top:auto;font-size:10px;color:var(--mute);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+@media (max-height:700px) and (orientation:portrait){
+  .step{padding:5px 9px} .step p{font-size:12px;line-height:1.28} .io{padding:5px 8px;font-size:12px} #cardIK{gap:5px}
+  .check{padding:6px 4px} .take{padding:6px 10px;font-size:12px;line-height:1.3} .foot{display:none}
+}
+
+/* ---- progress / overlays ---- */
+#progress{position:absolute;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom) + 18px);cursor:pointer}
+#progress .track{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 7px);height:3px;border-radius:2px;background:rgba(140,170,220,.2)}
+#bar{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:2px;background:var(--cyan)}
+#progress .tick{position:absolute;top:-2px;width:1.5px;height:7px;background:rgba(200,215,245,.45)}
+#paused{position:absolute;left:50%;top:44%;width:66px;height:66px;margin:-33px 0 0 -33px;border-radius:50%;background:rgba(8,14,28,.7);border:1px solid var(--line);display:none;place-items:center;pointer-events:none}
+#paused::after{content:"";border-left:20px solid #fff;border-top:13px solid transparent;border-bottom:13px solid transparent;margin-left:5px}
+#fade{position:absolute;inset:0;background:var(--bg);pointer-events:none;opacity:1}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--mute);letter-spacing:.08em;pointer-events:none}
+body.capture #progress{display:none}
+
+/* ---- landscape: panel docks to the right ---- */
+@media (orientation:landscape){
+  .foot{white-space:normal}
+  :root{--hudw:clamp(290px,41vw,400px);--toph:106px}
+  #hud{left:auto;top:0;width:var(--hudw);height:auto;background:linear-gradient(90deg,rgba(10,18,34,0),rgba(8,14,28,.93) 9%,#080e1c 26%)}
+  .card{left:calc(9% + 14px);right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 16px)}
+  #top{padding-left:calc(env(safe-area-inset-left) + 18px)}
+  #intro{top:0;right:auto;width:50%;display:flex;flex-direction:column;justify-content:center;padding:20px 24px 34px calc(env(safe-area-inset-left) + 26px);
+    background:linear-gradient(90deg,rgba(8,14,28,.94),rgba(8,14,28,.72) 60%,rgba(8,14,28,0))}
+  #paused{left:calc((100% - var(--hudw)) / 2)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+  <div id="labels"></div>
+
+  <header id="top">
+    <div id="kicker"></div>
+    <h2 id="title"></h2>
+    <p id="caption"></p>
+  </header>
+
+  <section id="hud">
+    <!-- driving modes: which mode, which state, steering over time -->
+    <div class="card" id="cardLive">
+      <div class="row">
+        <div class="mode" id="mode0">
+          <svg viewBox="0 0 24 34"><rect x="3" y="2" width="18" height="30" rx="3" fill="none" stroke="#8497b8" stroke-width="1.2"/><rect x="5.5" y="5" width="4" height="10" rx="1.5" fill="#4aa3ff"/><rect x="14.5" y="19" width="4" height="10" rx="1.5" fill="#ff9838"/></svg>
+          <div><div class="n">Straight / oblique</div><div class="c">V ≠ 0, ω = 0</div></div>
+        </div>
+        <div class="mode" id="mode1">
+          <svg viewBox="0 0 24 34"><rect x="3" y="2" width="18" height="30" rx="3" fill="none" stroke="#8497b8" stroke-width="1.2"/><rect x="5.5" y="5" width="4" height="10" rx="1.5" fill="#4aa3ff" transform="rotate(-42 7.5 10)"/><rect x="14.5" y="19" width="4" height="10" rx="1.5" fill="#ff9838" transform="rotate(27 16.5 24)"/></svg>
+          <div><div class="n">Curve</div><div class="c">V ≠ 0, ω ≠ 0</div></div>
+        </div>
+        <div class="mode" id="mode2">
+          <svg viewBox="0 0 24 34"><rect x="3" y="2" width="18" height="30" rx="3" fill="none" stroke="#8497b8" stroke-width="1.2"/><rect x="5.5" y="5" width="4" height="10" rx="1.5" fill="#4aa3ff" transform="rotate(68 7.5 10)"/><rect x="14.5" y="19" width="4" height="10" rx="1.5" fill="#ff9838" transform="rotate(68 16.5 24)"/></svg>
+          <div><div class="n">Spin in place</div><div class="c">V = 0, ω ≠ 0</div></div>
+        </div>
+      </div>
+      <div class="row states">
+        <div class="st d" id="st0">DRIVE</div><em>›</em>
+        <div class="st w" id="st1">WAIT_STOP</div><em>›</em>
+        <div class="st s" id="st2">STEER_ALIGN</div>
+      </div>
+      <div id="stDesc"></div>
+      <div class="chartbox"><canvas id="chart"></canvas></div>
+    </div>
+
+    <!-- inverse kinematics, in words -->
+    <div class="card" id="cardIK">
+      <div class="step" id="step1"><div class="nb">1</div><p>Each wheel moves with the <b class="w">body velocity</b> plus the part caused by <b class="v">rotation</b>.</p></div>
+      <div class="step" id="step2"><div class="nb">2</div><p>With no side slip the wheel points along its velocity: its direction is the <b class="f">steering angle</b>, its size the <b class="f">wheel speed</b>.</p></div>
+      <div class="step" id="step3"><div class="nb">3</div><p>For a turn, both wheel axes meet at the <b class="i">ICR</b>.</p></div>
+      <div class="io">Input <i>V<sub>x</sub>, V<sub>y</sub>, ω<sub>z</sub></i> &nbsp;→&nbsp; Output <i>θ<sub>f</sub>, θ<sub>r</sub>, α<sub>f</sub>, α<sub>r</sub></i></div>
+    </div>
+
+    <!-- result -->
+    <div class="card" id="cardResult">
+      <div class="checks">
+        <div class="check"><span>✓</span>Straight</div>
+        <div class="check"><span>✓</span>Curve</div>
+        <div class="check"><span>✓</span>Spin</div>
+      </div>
+      <div class="take">On the real AGV, the steering angles settled at the model values in all three modes, within <b>about 1°</b>.</div>
+      <div class="take">One inverse kinematic model covers every mode. If the wheels are misaligned, the state logic stops the AGV, aligns them and drives again.</div>
+      <div class="foot">Minjae Jo, Daum Park, Sanghyun Kim · Kyung Hee University · RICRA 2026</div>
+    </div>
+  </section>
+
+  <div id="intro">
+    <div class="k">RICRA 2026 · Research highlight</div>
+    <h1>Diagonal<br>Quad-Drive AGV</h1>
+    <p>Kinematic analysis and mode transition control</p>
+    <div class="who">Minjae Jo, Daum Park, Sanghyun Kim · Kyung Hee University</div>
+  </div>
+
+  <div id="progress"><div class="track" id="track"><div id="bar"></div></div></div>
+  <div id="paused"></div>
+  <div id="fade"></div>
+  <div id="loading">LOADING…</div>
+</div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
